@@ -21,7 +21,7 @@ DEFAULTS = {
 
 
 def _deep_merge(base: dict, over: dict) -> dict:
-    out = dict(base)
+    out = json.loads(json.dumps(base))  # deep copy so nested defaults are never shared
     for k, v in over.items():
         if isinstance(v, dict) and isinstance(out.get(k), dict):
             out[k] = _deep_merge(out[k], v)
@@ -38,6 +38,8 @@ def load_config() -> dict:
         user = json.loads(p.read_text())
     except (json.JSONDecodeError, OSError):
         return json.loads(json.dumps(DEFAULTS))
+    if not isinstance(user, dict):
+        return json.loads(json.dumps(DEFAULTS))
     return _deep_merge(DEFAULTS, user)
 
 
@@ -45,10 +47,13 @@ def save_config(cfg: dict) -> None:
     paths.ensure_dirs()
     p = paths.config_path()
     tmp = p.parent / (p.name + ".tmp")
-    tmp.write_text(json.dumps(cfg, indent=2, ensure_ascii=False))
-    os.chmod(tmp, 0o600)
+    data = json.dumps(cfg, indent=2, ensure_ascii=False)
+    # Create the tmp file pre-restricted (0600) so the token is never briefly
+    # world-readable between write and chmod (TOCTOU).
+    fd = os.open(str(tmp), os.O_CREAT | os.O_WRONLY | os.O_TRUNC, 0o600)
+    os.write(fd, data.encode())
+    os.close(fd)
     os.replace(tmp, p)
-    os.chmod(p, 0o600)
 
 
 def is_ready(cfg: dict) -> bool:
