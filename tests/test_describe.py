@@ -1,0 +1,52 @@
+import unittest
+
+
+class TestClassifyBash(unittest.TestCase):
+    def test_safe(self):
+        from ta.describe import classify_bash
+        for c in ["ls -la", "cat f.txt", "git status", "git log --oneline", "grep x f"]:
+            self.assertEqual(classify_bash(c), "safe", c)
+
+    def test_dangerous(self):
+        from ta.describe import classify_bash
+        for c in ["rm -rf build/", "echo x > f", "git push origin main",
+                  "mv a b", "pip install requests", "curl -X POST http://x"]:
+            self.assertEqual(classify_bash(c), "dangerous", c)
+
+
+class TestGating(unittest.TestCase):
+    def test_gated(self):
+        from ta.describe import is_gated
+        self.assertTrue(is_gated("Write", {"file_path": "/x"}))
+        self.assertTrue(is_gated("Bash", {"command": "rm -rf x"}))
+
+    def test_not_gated(self):
+        from ta.describe import is_gated
+        self.assertFalse(is_gated("Read", {}))
+        self.assertFalse(is_gated("Bash", {"command": "ls"}))
+
+
+class TestDescribe(unittest.TestCase):
+    def test_abstract_hides_details(self):
+        from ta.describe import describe_action
+        d = describe_action("Bash", {"command": "rm -rf /secret/build"},
+                            "abstract", cwd="/Users/x/Projects/data_engineering")
+        self.assertIn("🗑", d["text"])
+        self.assertIn("data_engineering", d["text"])
+        self.assertNotIn("/secret/build", d["text"])
+
+    def test_full_shows_command(self):
+        from ta.describe import describe_action
+        d = describe_action("Bash", {"command": "rm -rf /secret/build"}, "full")
+        self.assertIn("/secret/build", d["text"])
+
+    def test_file_edit_abstract(self):
+        from ta.describe import describe_action
+        d = describe_action("Write", {"file_path": "/Users/x/proj/secret.py"},
+                            "abstract", cwd="/Users/x/proj")
+        self.assertIn("✏️", d["text"])
+        self.assertNotIn("secret.py", d["text"])
+
+
+if __name__ == "__main__":
+    unittest.main()
