@@ -1,3 +1,5 @@
+import contextlib
+import fcntl
 import json
 import os
 import subprocess
@@ -95,25 +97,30 @@ def run_pretooluse(data: dict):
 
     mode = modes.get_mode()
     if mode == "off":
-        return pre_ask()
+        return None  # true no-op: respect the user's normal terminal flow
 
     is_question = tool_name == "AskUserQuestion"
     if not is_question and not describe.is_gated(tool_name, tool_input):
-        return pre_ask()
+        return None  # ungated/safe action: don't interfere
 
     cfg = cfgmod.load_config()
-    if not cfgmod.is_ready(cfg):
-        return pre_ask()
-
     threshold = cfg["auto_mode"]["idle_threshold_seconds"]
     target = decide_target(mode, idle.idle_seconds(), threshold)
     if target != "telegram":
+        return None  # auto-mode at the desk → normal terminal behavior
+
+    if not cfgmod.is_ready(cfg):
+        # We meant to gate (away-mode, gated action) but can't reach Telegram →
+        # force a prompt so nothing auto-runs via the allowlist.
         return pre_ask()
 
     ensure_daemon()
     timeout = cfg["approval"]["timeout_seconds"]
 
     if is_question:
+        questions = tool_input.get("questions", [])
+        if len(questions) != 1:
+            return pre_ask()  # multi-question v1 fallback → defer to terminal
         text, options = _question_payload(tool_input)
         if not options:
             return pre_ask()
@@ -122,7 +129,9 @@ def run_pretooluse(data: dict):
         if resp is None:
             return pre_ask()
         idx = resp.get("index", 0)
-        chosen = options[idx] if 0 <= idx < len(options) else options[0]
+        if not (0 <= idx < len(options)):
+            return pre_ask()  # bad index → never decide automatically
+        chosen = options[idx]
         return pre_deny(answer_reason(text, chosen))
 
     desc = describe.describe_action(tool_name, tool_input, cfg["detail_level"], cwd)
@@ -161,8 +170,15 @@ def _last_assistant_summary(path, limit=200):
                     rec = json.loads(line)
                 except json.JSONDecodeError:
                     continue
+                if not isinstance(rec, dict):
+                    continue
                 if rec.get("type") == "assistant":
-                    content = rec.get("message", {}).get("content", [])
+                    msg = rec.get("message")
+                    if not isinstance(msg, dict):
+                        continue  # tolerate {"message": null} and other odd rows
+                    content = msg.get("content")
+                    if not isinstance(content, list):
+                        continue
                     texts = [c.get("text", "") for c in content
                              if isinstance(c, dict) and c.get("type") == "text"]
                     if texts:
@@ -214,6 +230,21 @@ def _save_state(st):
     os.replace(tmp, p)
 
 
+@contextlib.contextmanager
+def _state_lock():
+    # Serialize the state.json read-modify-write across concurrent hooks
+    # (e.g. two SessionStart hooks firing at once). POSIX-only, consistent
+    # with idle.py's macOS assumption.
+    paths.ensure_dirs()
+    lockf = open(paths.state_path().parent / "state.lock", "w")
+    try:
+        fcntl.flock(lockf, fcntl.LOCK_EX)
+        yield
+    finally:
+        fcntl.flock(lockf, fcntl.LOCK_UN)
+        lockf.close()
+
+
 def run_session(data: dict, event: str):
     if modes.get_mode() == "off":
         return None
@@ -223,13 +254,15 @@ def run_session(data: dict, event: str):
     sid = data.get("session_id", "unknown")
     if event == "start":
         ensure_daemon()
-        st = _load_state()
-        st.setdefault("sessions", {})[sid] = data.get("cwd", "")
-        _save_state(st)
+        with _state_lock():
+            st = _load_state()
+            st.setdefault("sessions", {})[sid] = data.get("cwd", "")
+            _save_state(st)
         if cfg["notifications"].get("on_session_start", False):
             ipc.write_request("notify", {"text": "🟢 Сессия Claude началась"})
     elif event == "end":
-        st = _load_state()
-        st.get("sessions", {}).pop(sid, None)
-        _save_state(st)
+        with _state_lock():
+            st = _load_state()
+            st.get("sessions", {}).pop(sid, None)
+            _save_state(st)
     return None
