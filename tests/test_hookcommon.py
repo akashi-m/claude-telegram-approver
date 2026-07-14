@@ -148,6 +148,44 @@ class TestRunStop(unittest.TestCase):
         self.assertIsNone(out)
 
 
+class TestRunStopDetailLevel(unittest.TestCase):
+    def setUp(self):
+        os.environ["TA_RUNTIME_DIR"] = tempfile.mkdtemp()
+        os.environ["TA_NO_DAEMON"] = "1"  # do not spawn a real daemon in tests
+        from ta import config, modes
+        config.save_config({"bot_token": "T", "owner_chat_id": 1})
+        modes.set_mode("on")
+
+    def tearDown(self):
+        os.environ.pop("TA_RUNTIME_DIR", None)
+        os.environ.pop("TA_NO_DAEMON", None)
+
+    def test_abstract_sends_generic_done_with_no_transcript_text(self):
+        # detail_level defaults to "abstract" -> must never leak transcript text.
+        from ta import hookcommon, ipc
+        hookcommon.run_stop({"stop_hook_active": True})
+        recs = ipc.claim_requests()
+        self.assertEqual(len(recs), 1)
+        self.assertEqual(recs[0]["type"], "notify")
+        self.assertEqual(recs[0]["payload"]["text"], "✅ Готово.")
+
+    def test_full_includes_transcript_summary(self):
+        from ta import config, hookcommon, ipc
+        config.save_config({"bot_token": "T", "owner_chat_id": 1, "detail_level": "full"})
+        d = tempfile.mkdtemp()
+        path = os.path.join(d, "transcript.jsonl")
+        with open(path, "w") as f:
+            f.write(json.dumps({"type": "assistant", "message": {
+                "content": [{"type": "text", "text": "итог готов"}]}}) + "\n")
+        hookcommon.run_stop({"stop_hook_active": True, "transcript_path": path})
+        recs = ipc.claim_requests()
+        self.assertEqual(len(recs), 1)
+        self.assertEqual(recs[0]["type"], "notify")
+        text = recs[0]["payload"]["text"]
+        self.assertTrue(text.startswith("✅ Готово. "), text)
+        self.assertIn("итог готов", text)
+
+
 class TestRunStopContinuation(unittest.TestCase):
     def setUp(self):
         os.environ["TA_RUNTIME_DIR"] = tempfile.mkdtemp()

@@ -197,8 +197,11 @@ def run_stop(data: dict):
         return None
     ensure_daemon()
     if cfg["notifications"].get("on_stop", True):
-        summary = _last_assistant_summary(data.get("transcript_path"))
-        ipc.write_request("notify", {"text": "✅ Готово. " + summary})
+        if cfg["detail_level"] == "abstract":
+            text = "✅ Готово."
+        else:
+            text = "✅ Готово. " + _last_assistant_summary(data.get("transcript_path"))
+        ipc.write_request("notify", {"text": text})
     cont = cfg["continuation"]
     if not cont.get("enabled", True):
         return None

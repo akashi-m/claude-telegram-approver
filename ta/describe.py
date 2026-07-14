@@ -20,9 +20,8 @@ _SAFE_HEADS = {"ls", "pwd", "echo", "cat", "head", "tail", "wc", "grep", "egrep"
                "date", "whoami", "hostname", "uname", "cut", "sort", "uniq", "tr",
                "column", "jq", "diff", "cmp", "printenv", "id", "basename",
                "dirname", "realpath", "readlink"}
-_SAFE_GIT = {"status", "log", "diff", "show", "branch", "remote", "tag",
-             "describe", "rev-parse", "ls-files", "blame", "config", "stash",
-             "shortlog", "reflog", "cat-file"}
+_SAFE_GIT = {"status", "log", "diff", "show", "describe", "rev-parse",
+             "ls-files", "blame", "shortlog", "reflog", "cat-file"}
 _ASSIGN = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 
 
@@ -68,8 +67,6 @@ def classify_bash(command: str) -> str:
     if head == "git":
         sub = rest[0] if rest else ""
         if sub in _SAFE_GIT:
-            if sub in ("branch", "tag") and any(a in ("-d", "-D", "--delete", "-m", "-M") for a in rest[1:]):
-                return "dangerous"
             return "safe"
         return "dangerous"
     if head in _SAFE_HEADS:

@@ -21,6 +21,19 @@ class TestClassifyBash(unittest.TestCase):
                   "git checkout -- .", "cat a | sh", "echo x > f"]:
             self.assertEqual(classify_bash(c), "dangerous", c)
 
+    def test_git_mutating_subcommands_are_dangerous(self):
+        # These mutate repo/global state and must NOT be under-gated as "safe",
+        # even though they don't touch the working tree directly.
+        from ta.describe import classify_bash
+        for c in ["git stash", "git config user.name x",
+                  "git remote add o url", "git branch newbranch"]:
+            self.assertEqual(classify_bash(c), "dangerous", c)
+
+    def test_git_readonly_subcommands_stay_safe(self):
+        from ta.describe import classify_bash
+        for c in ["git status", "git log --oneline", "git diff", "git show HEAD"]:
+            self.assertEqual(classify_bash(c), "safe", c)
+
 
 class TestGating(unittest.TestCase):
     def test_gated(self):
