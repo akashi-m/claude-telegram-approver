@@ -15,20 +15,30 @@ HOOK_SPECS = [
 ]
 
 
+class SettingsUnreadable(Exception):
+    pass
+
+
 def _our_command(repo_dir: str, script: str) -> str:
     return f"{sys.executable} {os.path.join(repo_dir, 'hooks', script)}"
 
 
-def _entry_is_ours(entry: dict, repo_dir: str) -> bool:
+def _strip_ours(entry: dict, repo_dir: str) -> list:
     marker = os.path.join(repo_dir, "hooks")
-    return any(marker in h.get("command", "") for h in entry.get("hooks", []))
+    return [h for h in entry.get("hooks", []) if marker not in h.get("command", "")]
 
 
 def merge_hooks_into_settings(settings: dict, repo_dir: str) -> dict:
     settings = json.loads(json.dumps(settings))
     hooks = settings.setdefault("hooks", {})
     for event, matcher, script, timeout in HOOK_SPECS:
-        entries = [e for e in hooks.get(event, []) if not _entry_is_ours(e, repo_dir)]
+        entries = []
+        for entry in hooks.get(event, []):
+            kept = _strip_ours(entry, repo_dir)
+            if kept:
+                new_entry = dict(entry)
+                new_entry["hooks"] = kept
+                entries.append(new_entry)
         cmd = {"type": "command", "command": _our_command(repo_dir, script)}
         if timeout:
             cmd["timeout"] = timeout
@@ -44,9 +54,19 @@ def unmerge_hooks_from_settings(settings: dict, repo_dir: str) -> dict:
     settings = json.loads(json.dumps(settings))
     hooks = settings.get("hooks", {})
     for event in list(hooks.keys()):
-        hooks[event] = [e for e in hooks[event] if not _entry_is_ours(e, repo_dir)]
-        if not hooks[event]:
+        entries = []
+        for entry in hooks[event]:
+            kept = _strip_ours(entry, repo_dir)
+            if kept:
+                new_entry = dict(entry)
+                new_entry["hooks"] = kept
+                entries.append(new_entry)
+        if entries:
+            hooks[event] = entries
+        else:
             del hooks[event]
+    if "hooks" in settings and not settings["hooks"]:
+        del settings["hooks"]
     return settings
 
 
@@ -59,9 +79,12 @@ def read_settings() -> dict:
     if not p.exists():
         return {}
     try:
-        return json.loads(p.read_text())
-    except (json.JSONDecodeError, OSError):
-        return {}
+        data = json.loads(p.read_text())
+    except (json.JSONDecodeError, OSError) as e:
+        raise SettingsUnreadable(f"{p} exists but can't be read/parsed: {e}")
+    if not isinstance(data, dict):
+        raise SettingsUnreadable(f"{p} is not a JSON object")
+    return data
 
 
 def write_settings_with_backup(settings: dict) -> None:

@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+import getpass
 import os
 import sys
 
@@ -40,7 +41,7 @@ def cmd_status(_args) -> int:
     if p.exists():
         try:
             os.kill(int(p.read_text().strip()), 0); alive = True
-        except (ValueError, ProcessLookupError, PermissionError, OSError):
+        except (ValueError, OSError):
             alive = False
     print(f"daemon       : {'running' if alive else 'stopped'}")
     return 0
@@ -53,7 +54,7 @@ def cmd_stop(_args) -> int:
     try:
         os.kill(int(p.read_text().strip()), 15)
         print("sent stop signal")
-    except (ValueError, ProcessLookupError, PermissionError, OSError):
+    except (ValueError, OSError):
         print("daemon not running")
     return 0
 
@@ -62,15 +63,25 @@ def cmd_selftest(_args) -> int:
     cfg = cfgmod.load_config()
     if not cfgmod.is_ready(cfg):
         print("not configured — run: manage.py setup", file=sys.stderr); return 1
-    mid = TelegramClient(cfg["bot_token"]).send_message(
-        cfg["owner_chat_id"], "✅ self-test: связь работает")
-    print(f"sent message_id={mid}")
-    return 0
+    try:
+        mid = TelegramClient(cfg["bot_token"]).send_message(
+            cfg["owner_chat_id"], "✅ self-test: связь работает")
+    except Exception as e:
+        print(f"self-test failed: {e}", file=sys.stderr); return 1
+    if mid is None:
+        print("self-test failed: Telegram did not accept the message (check token/chat)",
+              file=sys.stderr); return 1
+    print(f"sent message_id={mid}"); return 0
 
 
 def cmd_install_hooks(_args) -> int:
     repo = os.path.dirname(os.path.abspath(__file__))
-    s = install.merge_hooks_into_settings(install.read_settings(), repo)
+    try:
+        current = install.read_settings()
+    except install.SettingsUnreadable as e:
+        print(f"НЕ трогаю settings.json — почини его вручную: {e}", file=sys.stderr)
+        return 1
+    s = install.merge_hooks_into_settings(current, repo)
     install.write_settings_with_backup(s)
     print(f"hooks installed into {install.settings_path()} (backup: settings.json.ta-backup)")
     return 0
@@ -78,7 +89,12 @@ def cmd_install_hooks(_args) -> int:
 
 def cmd_uninstall(_args) -> int:
     repo = os.path.dirname(os.path.abspath(__file__))
-    s = install.unmerge_hooks_from_settings(install.read_settings(), repo)
+    try:
+        current = install.read_settings()
+    except install.SettingsUnreadable as e:
+        print(f"НЕ трогаю settings.json — почини его вручную: {e}", file=sys.stderr)
+        return 1
+    s = install.unmerge_hooks_from_settings(current, repo)
     install.write_settings_with_backup(s)
     modes.set_mode("off")
     print("hooks removed; mode set to off")
@@ -86,10 +102,15 @@ def cmd_uninstall(_args) -> int:
 
 
 def cmd_setup(_args) -> int:
-    """Interactive install. Run by Claude with the user during onboarding."""
+    """Interactive install run by the USER in their own terminal.
+
+    The user types the bot token directly at the getpass prompt (never echoed).
+    Claude must NOT run this command: it is interactive (crashes on EOF) and
+    Claude must never see, type, paste, or relay the bot token.
+    """
     print("=== Telegram Approver setup ===")
     print("1) Открой @BotFather в Telegram → /newbot → скопируй токен.")
-    token = input("Вставь токен бота: ").strip()
+    token = getpass.getpass("Вставь токен бота: ").strip()
     print("2) Напиши своему боту любое сообщение (например /start), затем нажми Enter.")
     input("   Нажми Enter когда написал боту... ")
     client = TelegramClient(token)
@@ -112,7 +133,11 @@ def cmd_setup(_args) -> int:
     print(f"Определён chat_id = {chat_id}. Отправляю тестовое сообщение...")
     if cmd_selftest([]) != 0:
         return 1
-    cmd_install_hooks([])
+    rc = cmd_install_hooks([])
+    if rc != 0:
+        print("Конфиг сохранён и self-test прошёл, но settings.json нечитаем — "
+              "почини и запусти: manage.py install-hooks", file=sys.stderr)
+        return rc
     print("Готово. Скажи Claude «включи пульт» когда будешь уходить.")
     return 0
 
