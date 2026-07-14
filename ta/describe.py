@@ -1,15 +1,29 @@
 import os
+import re
 import shlex
 
 GATED_TOOLS = {"Write", "Edit", "MultiEdit", "NotebookEdit"}
 
-_DANGEROUS_CMDS = {"rm", "rmdir", "mv", "dd", "chmod", "chown", "kill",
-                   "shutdown", "reboot", "curl", "wget", "scp", "rsync"}
 _REDIRECTS = (">", ">>")
-_DANGEROUS_GIT = {"push", "reset", "clean", "rebase"}
 _INSTALLERS = {"npm", "pnpm", "yarn", "pip", "pip3", "brew", "cargo",
                "gem", "apt", "apt-get"}
-_INSTALL_VERBS = {"install", "add", "uninstall", "remove", "publish"}
+
+# ---- fail-safe allowlist classification ------------------------------------
+# Default to "dangerous"; return "safe" ONLY for a single, simple, known
+# read-only command. Over-gating (asking too often) is acceptable by design;
+# under-gating (a dangerous command slipping through as "safe") is not.
+_SHELL_META = [";", "|", "&", "<", ">", "`", "$(", "(", ")", "\n", "\r"]
+_WRAPPER_HEADS = {"sudo", "doas", "env", "xargs", "nice", "time", "nohup",
+                  "command", "watch", "timeout"}
+_SAFE_HEADS = {"ls", "pwd", "echo", "cat", "head", "tail", "wc", "grep", "egrep",
+               "fgrep", "rg", "which", "type", "file", "stat", "du", "df", "tree",
+               "date", "whoami", "hostname", "uname", "cut", "sort", "uniq", "tr",
+               "column", "jq", "diff", "cmp", "printenv", "id", "basename",
+               "dirname", "realpath", "readlink"}
+_SAFE_GIT = {"status", "log", "diff", "show", "branch", "remote", "tag",
+             "describe", "rev-parse", "ls-files", "blame", "config", "stash",
+             "shortlog", "reflog", "cat-file"}
+_ASSIGN = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 
 
 def project_name(cwd):
@@ -34,21 +48,35 @@ def _command_heads(tokens):
 
 
 def classify_bash(command: str) -> str:
-    if any(s in command for s in _REDIRECTS):
+    if not command.strip():
+        return "safe"
+    if any(m in command for m in _SHELL_META):   # any shell metachar → gate
         return "dangerous"
     try:
         tokens = shlex.split(command)
     except ValueError:
         return "dangerous"
-    for head, rest in _command_heads(tokens):
-        base = os.path.basename(head)
-        if base in _DANGEROUS_CMDS:
+    i = 0
+    while i < len(tokens) and _ASSIGN.match(tokens[i]):  # skip VAR=val prefixes
+        i += 1
+    if i >= len(tokens):
+        return "safe"                              # only env assignments, no exec
+    head = os.path.basename(tokens[i])
+    rest = tokens[i + 1:]
+    if head in _WRAPPER_HEADS:
+        return "dangerous"                         # can't vouch for the wrapped cmd
+    if head == "git":
+        sub = rest[0] if rest else ""
+        if sub in _SAFE_GIT:
+            if sub in ("branch", "tag") and any(a in ("-d", "-D", "--delete", "-m", "-M") for a in rest[1:]):
+                return "dangerous"
+            return "safe"
+        return "dangerous"
+    if head in _SAFE_HEADS:
+        if head == "find" and any(a in ("-delete", "-exec", "-execdir", "-ok", "-okdir") for a in rest):
             return "dangerous"
-        if base == "git" and rest and rest[0] in _DANGEROUS_GIT:
-            return "dangerous"
-        if base in _INSTALLERS and any(v in rest for v in _INSTALL_VERBS):
-            return "dangerous"
-    return "safe"
+        return "safe"
+    return "dangerous"
 
 
 def is_gated(tool_name: str, tool_input: dict) -> bool:
@@ -64,41 +92,40 @@ def _bash_category(command):
         tokens = shlex.split(command)
     except ValueError:
         tokens = command.split()
-    for head, rest in _command_heads(tokens):
+    heads = _command_heads(tokens)
+    first_head = os.path.basename(heads[0][0]) if heads else "?"
+    for head, rest in heads:
         base = os.path.basename(head)
         if base in ("rm", "rmdir"):
-            return ("delete", "🗑", "Удалить файлы/папку")
+            return ("delete", "🗑", "Удалить файлы/папку", base)
         if base == "git" and rest:
             if rest[0] == "push":
-                return ("git_push", "⬆️", "Отправить коммиты в удалённый репозиторий")
+                return ("git_push", "⬆️", "Отправить коммиты в удалённый репозиторий", base)
             if rest[0] in ("reset", "clean", "rebase"):
-                return ("git_danger", "⚠️", f"git {rest[0]}")
+                return ("git_danger", "⚠️", f"git {rest[0]}", base)
         if base in _INSTALLERS:
-            return ("install", "📦", "Установить/изменить пакеты")
+            return ("install", "📦", "Установить/изменить пакеты", base)
         if base in ("curl", "wget", "scp", "rsync"):
-            return ("network", "🌐", "Сетевой запрос наружу")
+            return ("network", "🌐", "Сетевой запрос наружу", base)
         if base == "mv":
-            return ("move", "📂", "Переместить/переименовать файлы")
+            return ("move", "📂", "Переместить/переименовать файлы", base)
         if base in ("chmod", "chown"):
-            return ("perms", "🔑", "Изменить права доступа")
+            return ("perms", "🔑", "Изменить права доступа", base)
     if any(s in command for s in _REDIRECTS):
-        return ("write", "✏️", "Записать в файл")
-    return ("bash", "⚙️", "Выполнить команду")
+        return ("write", "✏️", "Записать в файл", first_head)
+    return ("bash", "⚙️", "Выполнить команду", first_head)
 
 
 def _describe_bash(command, detail_level, proj):
-    cat, emoji, label = _bash_category(command)
+    cat, emoji, label, head = _bash_category(command)
+    dangerous = classify_bash(command) == "dangerous"
     if detail_level == "full":
-        text = f"{emoji} {label}: `{command}`"
+        text = f"{emoji} {label}: {command}"
     elif detail_level == "medium":
-        try:
-            head = shlex.split(command)[0]
-        except (ValueError, IndexError):
-            head = "?"
-        text = f"{emoji} {label} (`{os.path.basename(head)}`)"
+        text = f"{emoji} {label} ({head})"
     else:
         text = f"{emoji} {label} (проект {proj})"
-    return {"emoji": emoji, "category": cat, "text": text, "dangerous": True}
+    return {"emoji": emoji, "category": cat, "text": text, "dangerous": dangerous}
 
 
 def _describe_file_edit(path, detail_level, proj):
@@ -106,7 +133,7 @@ def _describe_file_edit(path, detail_level, proj):
     if detail_level == "full":
         text = f"✏️ Изменить файл: {path or base}"
     elif detail_level == "medium":
-        text = f"✏️ Изменить файл `{base}`"
+        text = f"✏️ Изменить файл {base}"
     else:
         text = f"✏️ Изменить файл (проект {proj})"
     return {"emoji": "✏️", "category": "file_edit", "text": text, "dangerous": False}

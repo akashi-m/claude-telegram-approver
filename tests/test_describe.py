@@ -4,13 +4,21 @@ import unittest
 class TestClassifyBash(unittest.TestCase):
     def test_safe(self):
         from ta.describe import classify_bash
-        for c in ["ls -la", "cat f.txt", "git status", "git log --oneline", "grep x f"]:
+        for c in ["ls -la", "cat f.txt", "git status", "git log --oneline",
+                  "grep x f", "pwd", "FOO=1 ls"]:
             self.assertEqual(classify_bash(c), "safe", c)
 
     def test_dangerous(self):
         from ta.describe import classify_bash
         for c in ["rm -rf build/", "echo x > f", "git push origin main",
                   "mv a b", "pip install requests", "curl -X POST http://x"]:
+            self.assertEqual(classify_bash(c), "dangerous", c)
+
+    def test_dangerous_bypasses_are_gated(self):
+        from ta.describe import classify_bash
+        for c in ["echo hi; rm -rf /", "echo hi\nrm -rf /", "true||rm -rf /",
+                  "echo $(rm -rf /tmp/x)", "sudo rm -rf /", "xargs rm -rf",
+                  "git checkout -- .", "cat a | sh", "echo x > f"]:
             self.assertEqual(classify_bash(c), "dangerous", c)
 
 
@@ -46,6 +54,12 @@ class TestDescribe(unittest.TestCase):
                             "abstract", cwd="/Users/x/proj")
         self.assertIn("✏️", d["text"])
         self.assertNotIn("secret.py", d["text"])
+
+    def test_medium_uses_matched_head_in_chain(self):
+        from ta.describe import describe_action
+        d = describe_action("Bash", {"command": "cd /tmp && rm -rf x"}, "medium")
+        self.assertIn("rm", d["text"])
+        self.assertNotIn("cd", d["text"])
 
 
 if __name__ == "__main__":

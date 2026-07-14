@@ -12,7 +12,13 @@ def new_id() -> str:
 
 def _atomic_write_json(path, obj) -> None:
     tmp = path.parent / (path.name + ".tmp")
-    tmp.write_text(json.dumps(obj, ensure_ascii=False))
+    # Create the tmp file pre-restricted (0600) so request/response/inbox
+    # payloads (command text, questions, instructions) are never world-readable.
+    fd = os.open(str(tmp), os.O_CREAT | os.O_WRONLY | os.O_TRUNC, 0o600)
+    try:
+        os.write(fd, json.dumps(obj, ensure_ascii=False).encode())
+    finally:
+        os.close(fd)
     os.replace(tmp, path)
 
 
@@ -35,6 +41,7 @@ def claim_requests() -> list:
         except (json.JSONDecodeError, OSError):
             pass
         f.unlink(missing_ok=True)
+    out.sort(key=lambda r: r.get("created", 0))  # chronological, not filename order
     return out
 
 
@@ -62,7 +69,10 @@ def wait_for_response(rid: str, timeout: float, poll: float = 0.3):
 def push_inbox(text: str) -> None:
     paths.ensure_dirs()
     ts = f"{time.time():.6f}"
-    _atomic_write_json(paths.inbox_dir() / f"{ts}.json", {"text": text, "ts": ts})
+    # Unique suffix so two messages in the same microsecond don't collide
+    # (same-name file would overwrite and silently drop a message).
+    _atomic_write_json(paths.inbox_dir() / f"{ts}-{new_id()}.json",
+                       {"text": text, "ts": ts})
 
 
 def pop_inbox():
