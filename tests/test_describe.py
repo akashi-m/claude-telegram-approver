@@ -34,6 +34,16 @@ class TestClassifyBash(unittest.TestCase):
         for c in ["git status", "git log --oneline", "git diff", "git show HEAD"]:
             self.assertEqual(classify_bash(c), "safe", c)
 
+    def test_write_state_flags_gated_on_safe_heads(self):
+        # sort -o/--output writes a file; date -s/--set sets the system clock.
+        # Both heads are otherwise in _SAFE_HEADS, so these specific forms
+        # must not be under-gated as "safe".
+        from ta.describe import classify_bash
+        for c in ["sort -o out.txt in.txt", "date -s '2020-01-01'"]:
+            self.assertEqual(classify_bash(c), "dangerous", c)
+        for c in ["sort file", "sort -s file", "date", "date +%s"]:
+            self.assertEqual(classify_bash(c), "safe", c)
+
 
 class TestGating(unittest.TestCase):
     def test_gated(self):

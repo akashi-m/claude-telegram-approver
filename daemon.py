@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 import json
 import os
+import re
 import sys
 import time
 import urllib.error
@@ -91,13 +92,24 @@ def _is_conflict(exc) -> bool:
     return isinstance(exc, urllib.error.HTTPError) and exc.code == 409
 
 
+_RID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+
+
 def _handle_callback(data: str) -> None:
     parts = data.split(":")
     if len(parts) >= 2 and parts[0] in ("approve", "deny"):
-        ipc.write_response(parts[1], {"decision": parts[0]})
+        rid = parts[1]
+        if not _RID_RE.match(rid):
+            log(f"rejected callback with bad rid: {rid!r}")
+            return
+        ipc.write_response(rid, {"decision": parts[0]})
     elif len(parts) >= 3 and parts[0] == "pick":
+        rid = parts[1]
+        if not _RID_RE.match(rid):
+            log(f"rejected callback with bad rid: {rid!r}")
+            return
         try:
-            ipc.write_response(parts[1], {"decision": "pick", "index": int(parts[2])})
+            ipc.write_response(rid, {"decision": "pick", "index": int(parts[2])})
         except ValueError:
             log(f"bad pick index in callback: {data!r}")
     else:

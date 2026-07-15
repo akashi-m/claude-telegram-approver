@@ -69,6 +69,18 @@ class TestDaemon(unittest.TestCase):
         daemon.route_update(norm, FakeClient(), cfg, _state())
         self.assertIsNone(ipc.wait_for_response("R2", 0.3))
 
+    def test_path_traversal_rid_rejected(self):
+        import daemon
+        from ta import paths
+        paths.ensure_dirs()
+        cfg = {"owner_chat_id": 55}
+        norm = {"kind": "callback", "chat_id": 55, "data": "approve:../evil", "callback_id": "c"}
+        daemon.route_update(norm, FakeClient(), cfg, _state())
+        # No traversal: nothing written one level up from responses/ ...
+        self.assertFalse((paths.runtime_dir() / "evil.json").exists())
+        # ... and no response file written inside responses/ either.
+        self.assertEqual(list(paths.responses_dir().glob("*")), [])
+
     def test_process_approval_sends_buttons(self):
         import daemon
         fc = FakeClient()

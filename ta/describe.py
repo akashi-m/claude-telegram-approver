@@ -70,7 +70,9 @@ def classify_bash(command: str) -> str:
             return "safe"
         return "dangerous"
     if head in _SAFE_HEADS:
-        if head == "find" and any(a in ("-delete", "-exec", "-execdir", "-ok", "-okdir") for a in rest):
+        if head == "sort" and any(a in ("-o", "--output") for a in rest):
+            return "dangerous"
+        if head == "date" and any(a in ("-s", "--set") for a in rest):
             return "dangerous"
         return "safe"
     return "dangerous"

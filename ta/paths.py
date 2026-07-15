@@ -43,4 +43,8 @@ def inbox_dir() -> Path:
 
 def ensure_dirs() -> None:
     for d in (runtime_dir(), requests_dir(), responses_dir(), inbox_dir()):
-        d.mkdir(parents=True, exist_ok=True)
+        d.mkdir(parents=True, exist_ok=True, mode=0o700)
+        try:
+            os.chmod(d, 0o700)  # enforce on pre-existing dirs too
+        except OSError:
+            pass
