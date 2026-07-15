@@ -8,8 +8,14 @@ description: Remote-control Claude Code from Telegram — approve/deny actions, 
 Удалённый пульт для Claude Code через Telegram. Аппрув действий кнопками,
 ответы на выбор, пуши статуса, продолжение задач из чата. По умолчанию ВЫКЛЮЧЕН.
 
-Все команды запускать через `python3` (нужен 3.11+). Пути пиши через `~` —
-bash сам разворачивает: `~/.claude/skills/telegram-approver`.
+Это Claude Code ПЛАГИН: хуки (PreToolUse/Notification/Stop/SessionStart/
+SessionEnd) ставятся и снимаются автоматически при `/plugin enable|disable
+telegram-approver@akashi-m` — руками в `settings.json` ничего прописывать
+не нужно и не стоит.
+
+Неинтерактивные команды запускать через слэш-команду `/telegram-approver:pult`
+(предпочтительно) либо напрямую: `python3 "${CLAUDE_PLUGIN_ROOT}/manage.py" ...`
+(нужен python3.11+).
 
 ## Первая настройка (важно — руками пользователя)
 
@@ -17,7 +23,7 @@ bash сам разворачивает: `~/.claude/skills/telegram-approver`.
 в своём терминале:
 
 ```
-python3 ~/.claude/skills/telegram-approver/manage.py setup
+python3 "${CLAUDE_PLUGIN_ROOT}/manage.py" setup
 ```
 
 - **Claude НЕ должен запускать `setup` сам** — команда интерактивная (упадёт на
@@ -26,30 +32,26 @@ python3 ~/.claude/skills/telegram-approver/manage.py setup
   бота.** Токен пользователь вводит напрямую в приглашении (ввод скрыт, не
   попадает в историю/скроллбэк).
 - Роль Claude — только назвать шаги и, при необходимости, запускать
-  НЕинтерактивные команды (`mode`, `status`, `self-test`, `install-hooks`,
-  `uninstall`).
+  неинтерактивные команды (`mode`, `status`, `self-test`).
 
-Шаги для пользователя: создать бота у @BotFather (`/newbot`) → запустить `setup`
-→ ввести токен в приглашении → написать своему боту `/start` → нажать Enter.
-setup сам определит chat_id, отправит тестовое сообщение и пропишет хуки.
+Шаги для пользователя: включить плагин (`/plugin enable telegram-approver@akashi-m`)
+→ создать бота у @BotFather (`/newbot`) → запустить `setup` → ввести токен в
+приглашении → написать своему боту `/start` → нажать Enter. `setup` сам
+определит `chat_id` и отправит тестовое сообщение; хуки уже активны — их
+устанавливает сам плагин, отдельно прописывать не требуется.
 
 ## Когда что делать
 
 - **Пользователь уходит от компа / просит «включи пульт»:**
-  `python3 ~/.claude/skills/telegram-approver/manage.py mode on`
-  (или `auto` — эскалация только когда он реально отошёл).
-- **Пользователь вернулся / «выключи»:**
-  `python3 ~/.claude/skills/telegram-approver/manage.py mode off`.
-- **Статус:** `python3 ~/.claude/skills/telegram-approver/manage.py status`.
-- **Проверить связь:** `python3 ~/.claude/skills/telegram-approver/manage.py self-test`.
-- **Остановить демон:** `python3 ~/.claude/skills/telegram-approver/manage.py stop`.
+  `/telegram-approver:pult mode on` (или `mode auto` — эскалация только когда
+  он реально отошёл).
+- **Пользователь вернулся / «выключи»:** `/telegram-approver:pult mode off`.
+- **Статус:** `/telegram-approver:pult status`.
+- **Проверить связь:** `/telegram-approver:pult self-test`.
+- **Остановить демон:** `python3 "${CLAUDE_PLUGIN_ROOT}/manage.py" stop`.
 - **Приватность (что уходит в TG):**
-  `python3 ~/.claude/skills/telegram-approver/manage.py detail abstract|medium|full`.
-- **Переустановить хуки** (например после «settings.json нечитаем» в setup, когда
-  пользователь починил файл):
-  `python3 ~/.claude/skills/telegram-approver/manage.py install-hooks`.
-- **Полностью удалить хуки:**
-  `python3 ~/.claude/skills/telegram-approver/manage.py uninstall`.
+  `/telegram-approver:pult detail abstract|medium|full`.
+- **Полностью выключить (без удаления):** `/plugin disable telegram-approver@akashi-m`.
 
 ## Режимы
 
@@ -62,6 +64,7 @@ setup сам определит chat_id, отправит тестовое со�
 - Токен лежит в `~/.claude/telegram-approver/config.json` (chmod 600), не в git.
 - По тайм-ауту ответа ничего не решается автоматически — откат на терминал.
 - Демон стартует сам при первом хуке и гаснет после простоя.
-- `install-hooks`/`uninstall` не тронут `~/.claude/settings.json`, если он
-  существует, но не парсится (сначала попросят починить вручную); при записи
-  создаётся бэкап `settings.json.ta-backup`.
+- `manage.py install-hooks`/`uninstall` остаются в CLI только для ручной,
+  не-плагинной установки (например, прямой checkout без `/plugin`). В обычном
+  плагинном режиме их вызывать не нужно — хуки включает и выключает `/plugin
+  enable|disable`.

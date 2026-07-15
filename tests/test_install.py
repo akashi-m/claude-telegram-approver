@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-REPO = "/Users/iman/.claude/skills/telegram-approver"
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
 class TestMerge(unittest.TestCase):

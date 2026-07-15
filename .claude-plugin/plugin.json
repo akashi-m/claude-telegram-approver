@@ -1,0 +1,6 @@
+{
+  "name": "telegram-approver",
+  "description": "Remote-approve/deny Claude Code actions, answer questions, and send follow-up tasks from Telegram when away from the keyboard.",
+  "author": { "name": "akashi-m" },
+  "keywords": ["telegram", "hooks", "remote-approval", "mobile"]
+}

@@ -1,0 +1,7 @@
+{
+  "name": "akashi-m",
+  "owner": { "name": "akashi-m" },
+  "plugins": [
+    { "name": "telegram-approver", "source": "./", "description": "Remote-control Claude Code from Telegram." }
+  ]
+}

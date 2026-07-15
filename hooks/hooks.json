@@ -1,0 +1,10 @@
+{
+  "description": "Telegram approver: forward gated actions/questions to Telegram; push status; continuation.",
+  "hooks": {
+    "PreToolUse": [{"matcher":"Bash|Write|Edit|MultiEdit|NotebookEdit|AskUserQuestion","hooks":[{"type":"command","command":"python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/pretooluse.py\"","timeout":1900}]}],
+    "Notification":[{"hooks":[{"type":"command","command":"python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/notification.py\""}]}],
+    "Stop":[{"hooks":[{"type":"command","command":"python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/stop.py\"","timeout":120}]}],
+    "SessionStart":[{"hooks":[{"type":"command","command":"python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/session.py\""}]}],
+    "SessionEnd":[{"hooks":[{"type":"command","command":"python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/session.py\""}]}]
+  }
+}

@@ -4,7 +4,7 @@ import subprocess
 import tempfile
 import unittest
 
-REPO = "/Users/iman/.claude/skills/telegram-approver"
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
 class TestManage(unittest.TestCase):

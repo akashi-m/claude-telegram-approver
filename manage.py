@@ -133,12 +133,8 @@ def cmd_setup(_args) -> int:
     print(f"Определён chat_id = {chat_id}. Отправляю тестовое сообщение...")
     if cmd_selftest([]) != 0:
         return 1
-    rc = cmd_install_hooks([])
-    if rc != 0:
-        print("Конфиг сохранён и self-test прошёл, но settings.json нечитаем — "
-              "почини и запусти: manage.py install-hooks", file=sys.stderr)
-        return rc
-    print("Готово. Скажи Claude «включи пульт» когда будешь уходить.")
+    print("Готово. Включи плагин: /plugin enable telegram-approver@akashi-m "
+          "(хуки заработают автоматически).")
     return 0
 
 
